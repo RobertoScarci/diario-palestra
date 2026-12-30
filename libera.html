@@ -166,6 +166,7 @@ th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)
 #rest.go button{color:var(--ink)}
 body.resting main.wrap{padding-bottom:calc(188px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.card.remind{border-color:var(--warn)}
 :root{--d1:#ff4d40;--d2:#468fff;--d3:#ffc42e;--d4:#2fd381;--d5:#b57bff;--d6:#ff7ac3;--d7:#35d0d6}
 #nav[hidden]{display:none}
 .hero h2.long{font-size:clamp(38px,12vw,58px);overflow-wrap:anywhere}
@@ -606,6 +607,7 @@ function progress(animate){
 
 function viewOggi(v){
   var day = dayNow(), week = weekOf(ui.date);
+  backupReminder(v);
   v.append(h("div", {class:"days", style:"grid-template-columns:repeat("+Math.min(DAYS.length,4)+",1fr)"}, DAYS.map(function(d){
     return h("button", {type:"button", style:"--c:var(--"+d.id+")", "aria-pressed":String(d.id === ui.day), onclick:function(){ ui.day = d.id; render(); }},
       h("b", {text:d.short}), h("span", {text:d.label}));
@@ -817,25 +819,43 @@ function viewResoconto(v){
   var bmsg = h("p", {class:"note", role:"status", text:"I dati stanno solo su questo telefono. Salva una copia ogni tanto."});
   var file = h("input", {type:"file", id:"restore", accept:".json,application/json", hidden:true, onchange:function(e){ restore(e.target.files[0], bmsg); e.target.value = ""; }});
   v.append(h("section", {class:"card"}, h("h3", {text:"Copia dei dati"}),
-    h("button", {class:"btn wide", type:"button", text:"Salva una copia", onclick:function(){
-      send(new Blob([JSON.stringify(pending)], {type:"application/json"}), "palestra-copia-"+today()+".json", "application/json", bmsg, "Copia salvata.");
-    }}),
+    h("button", {class:"btn wide", type:"button", text:"Salva una copia", onclick:function(){ saveCopy(bmsg); }}),
     h("button", {class:"link", type:"button", text:"Ripristina da una copia", onclick:function(){ file.click(); }}),
     file, bmsg));
   if (r.ex.length) v.append(h("section", {class:"card"}, h("h3", {text:"Serie più pesante"}), table(["Esercizio","Prima","Ultima"], r.ex.map(function(e){ return [e.name, setLabel(e.first), setLabel(e.last)]; }))));
 }
 
-function send(blob, name, type, msg, ok){
+function saveCopy(msg, done){
+  send(new Blob([JSON.stringify(pending)], {type:"application/json"}), "palestra-copia-"+today()+".json", "application/json", msg, "Copia salvata.",
+    function(){ store("libera.backup", today()); if (done) done(); });
+}
+// i dati stanno solo sul telefono: dopo due settimane senza copia lo ricordo
+function backupReminder(v){
+  var first = list("logs").concat(list("weights")).map(function(r){ return r.date; }).sort()[0];
+  if (!first) return;
+  var last = store("libera.backup");
+  var days = Math.floor((utc(today()) - utc(last || first)) / 86400000);
+  if (days < 14) return;
+  var msg = h("p", {class:"note", role:"status", text:"I progressi stanno solo su questo telefono. Scegli «Salva su File», in iCloud Drive."});
+  var card = h("section", {class:"card remind"},
+    h("h3", {text:last ? "Ultima copia "+days+" giorni fa" : "Fai una copia"}), msg,
+    h("button", {class:"btn wide", type:"button", text:"Salva una copia", onclick:function(){
+      saveCopy(msg, function(){ setTimeout(function(){ card.remove(); }, 1500); });
+    }}));
+  v.append(card);
+}
+function send(blob, name, type, msg, ok, done){
   var f = window.File ? new File([blob], name, {type:type}) : null;
   if (f && navigator.canShare && navigator.canShare({files:[f]})) {
-    navigator.share({files:[f]}).then(function(){ msg.textContent = ok; }, function(e){ if (e.name !== "AbortError") download(blob, name, msg, ok); });
-  } else download(blob, name, msg, ok);
+    navigator.share({files:[f]}).then(function(){ msg.textContent = ok; if (done) done(); }, function(e){ if (e.name !== "AbortError") download(blob, name, msg, ok, done); });
+  } else download(blob, name, msg, ok, done);
 }
-function download(blob, name, msg, ok){
+function download(blob, name, msg, ok, done){
   var url = URL.createObjectURL(blob), a = h("a", {href:url, download:name});
   document.body.append(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(url); }, 30000);
   msg.textContent = ok;
+  if (done) done();
 }
 function restore(f, msg){
   if (!f) return;
