@@ -88,7 +88,6 @@ h3{margin:0 0 12px;font:800 22px/1 var(--f-d);text-transform:uppercase;letter-sp
 .pill{font-size:13px;font-weight:600;background:var(--card2);border-radius:99px;padding:5px 11px}
 .pill.main{background:color-mix(in srgb,var(--day) 22%,var(--card2))}
 .last{margin:10px 0 0;color:var(--soft);font-size:13px}
-.up{margin:10px 0 0;font-weight:700;font-size:13px;color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);border-radius:12px;padding:9px 12px}
 .row{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center;margin-top:8px}
 .badge{height:52px;border-radius:14px;display:grid;place-items:center;background:var(--card2);font:800 19px var(--f-d);color:var(--soft);text-transform:uppercase;letter-spacing:.03em}
 .top-set .badge{color:var(--day);box-shadow:inset 0 0 0 2px var(--day)}
@@ -146,6 +145,12 @@ th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)
 #nav button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
 #nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
+.tip{margin-top:12px;border-radius:14px;padding:10px 12px;background:var(--card2);font-size:14px;font-weight:600}
+.tip.up{margin-top:12px;background:color-mix(in srgb,var(--ok) 15%,var(--card));color:var(--ink);font-size:14px}
+.tip small{display:block;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--soft);margin-bottom:4px}
+.tip.up small{color:var(--ok)}
+.tip div{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.tip button{flex:none;min-height:40px;border:0;border-radius:12px;background:var(--ok);color:#0a0a0c;padding:0 12px;font-size:13px;font-weight:700}
 .ramp{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;border:1px dashed var(--line);border-radius:14px;padding:8px 8px 8px 12px;background:#0d0e11}
 .ramp small{display:block;font-size:11px;font-weight:700;color:var(--soft);margin-bottom:2px}
 .ramp b{font:800 19px/1.15 var(--f-d);letter-spacing:.02em;font-variant-numeric:tabular-nums}
@@ -409,11 +414,52 @@ function draftFor(date, x){
   return out;
 }
 
-function pills(x, week){
+function lastKg(prev, type, fallback){
+  var kgs = prev ? prev.sets.filter(function(s){ return s.t === type && s.kg !== null; }).map(function(s){ return s.kg; }) : [];
+  return kgs.length ? Math.max.apply(null, kgs) : fallback;
+}
+function pills(x, week, prev){
   var rows = rowsFor(x, week);
   function p(text, main){ return h("span", {class:"pill"+(main ? " main" : ""), text:text}); }
-  if (x.type === "top") return [p("Top "+(x.top.kg === null ? "" : it(x.top.kg)+" kg ")+"× "+range(x.top.lo,x.top.hi), true), p("poi "+(rows.length-1)+" × "+range(x.back.lo,x.back.hi)+(x.back.kg === null ? "" : " con "+it(x.back.kg)+" kg"))];
-  return [p(rows.length+" × "+range(x.lo,x.hi), true), p(x.kg === null ? "trova il peso" : it(x.kg)+" kg")];
+  if (x.type === "top") {
+    var top = lastKg(prev, "top", x.top.kg), back = lastKg(prev, "back", x.back.kg);
+    return [p("Top "+(top === null ? "" : it(top)+" kg ")+"× "+range(x.top.lo,x.top.hi), true), p("poi "+(rows.length-1)+" × "+range(x.back.lo,x.back.hi)+(back === null ? "" : " con "+it(back)+" kg"))];
+  }
+  var kg = lastKg(prev, "work", x.kg);
+  return [p(rows.length+" × "+range(x.lo,x.hi), true), p(kg === null ? "trova il peso" : it(kg)+" kg")];
+}
+
+/* ---------- suggerimenti ---------- */
+// il salto di peso più comune in palestra
+function stepFor(kg){ return kg >= 100 ? 5 : kg < 10 ? 1.25 : 2.5; }
+// cosa fare oggi per ogni tipo di serie, partendo da quello che hai fatto l'ultima volta
+function advice(rows, prev){
+  var out = [];
+  ["top","back","work"].forEach(function(k){
+    var sets = prev.sets.filter(function(s){ return s.t === k; });
+    var row = rows.filter(function(r){ return r.k === k; })[0];
+    if (!sets.length || !row) return;
+    var name = k === "top" ? "Top set: " : k === "back" ? "Scarico: " : "";
+    var kg = lastKg(prev, k, null), at = kg === null ? "" : it(kg)+" kg";
+    var text, next = null;
+    if (row.hi && sets.every(function(s){ return s.reps >= row.hi; })) {
+      if (kg === null) text = "aggiungi un po' di peso.";
+      else { next = kg + stepFor(kg); text = "sali a "+it(next)+" kg, hai chiuso tutte le ripetizioni con "+at+"."; }
+    } else if (sets.some(function(s){ return s.reps < row.lo; })) {
+      text = "resta "+(at ? "a "+at : "così")+" finché fai almeno "+row.lo+" ripetizioni.";
+    } else {
+      text = (at ? "ripeti "+at+" e " : "")+"prova 1 ripetizione in più"+(row.hi ? " (arriva a "+row.hi+")" : "")+".";
+    }
+    text = name + text;
+    out.push({k:k, up:next !== null || text.indexOf("aggiungi") >= 0, next:next, text:text.charAt(0).toUpperCase() + text.slice(1)});
+  });
+  return out;
+}
+// tre volte di fila senza fare meglio
+function stalled(exId, date){
+  var past = list("logs").filter(function(l){ return l.ex === exId && l.date < date; }).slice(-3).map(function(l){ return best(l.sets); });
+  function better(a, z){ return (a.kg||0) > (z.kg||0) || ((a.kg||0) === (z.kg||0) && a.reps > z.reps); }
+  return past.length === 3 && !better(past[1], past[0]) && !better(past[2], past[0]);
 }
 
 function exerciseCard(x, n){
@@ -421,18 +467,19 @@ function exerciseCard(x, n){
   var prev = prevLog(x.id, date), rows = rowsFor(x, week), values = draftFor(date, x);
   var total = Math.max(rows.length, values.length);
   var card = h("section", {class:"card ex"});
-  card.append(h("div", {class:"exh"}, h("span", {class:"idx", text:String(n+1)}), h("h2", {text:x.name})), h("div", {class:"chipsline"}, pills(x, week)));
+  card.append(h("div", {class:"exh"}, h("span", {class:"idx", text:String(n+1)}), h("h2", {text:x.name})), h("div", {class:"chipsline"}, pills(x, week, prev)));
   if (prev) card.append(h("p", {class:"last", text:"Ultima volta ("+nice(prev.date)+"): "+setsText(prev.sets)}));
   else if (x.diary) card.append(h("p", {class:"last", text:"Nel vecchio diario: "+x.diary}));
 
   if (prev) {
-    var ups = [];
-    ["top","back","work"].forEach(function(k){
-      var ss = prev.sets.filter(function(s){ return s.t === k; });
-      var row = rows.filter(function(r){ return r.k === k; })[0];
-      if (ss.length && row && row.hi && ss.every(function(s){ return s.reps >= row.hi; })) ups.push(k === "top" ? "nel top set" : k === "back" ? "nello scarico" : "in tutte le serie");
-    });
-    if (ups.length) card.append(h("p", {class:"up", text:"↑ Aumenta il peso "+ups.join(" e ")+": l'ultima volta hai fatto il massimo di ripetizioni."}));
+    var tips = advice(rows, prev), up = tips.some(function(t){ return t.up; });
+    if (!up && stalled(x.id, date)) tips.push({text:"Fermo da 3 volte: controlla sonno e cibo. Se succede in più esercizi, fai una settimana leggera."});
+    if (tips.length) card.append(h("div", {class:"tip"+(up ? " up" : "")},
+      h("small", {text:up ? "↑ Puoi aumentare" : "Obiettivo di oggi"}),
+      tips.map(function(t){
+        return h("div", {}, h("span", {text:t.text}),
+          t.next ? h("button", {type:"button", text:"Usa "+it(t.next)+" kg", onclick:function(){ useKg(t.k, t.next); }}) : null);
+      })));
   }
 
   var rowEls = [], rampText = null;
@@ -446,6 +493,24 @@ function exerciseCard(x, n){
     if (!rampText) return;
     var kg = (rowEls[0] && num(rowEls[0].kg.value)) || hint(0) || x.top.kg;
     rampText.textContent = kg ? ramp(kg) : "scrivi il peso del top set";
+  }
+  function lastSet(i){
+    var row = rows[i] || rows[rows.length-1];
+    if (!prev) return null;
+    var own = prev.sets.filter(function(p){ return p.t === row.k; });
+    return own.filter(function(p){ return p.i === i; })[0] || own[own.length-1] || null;
+  }
+  // con un peso diverso dall'ultima volta le ripetizioni di allora non valgono più: torna l'intervallo
+  function paintReps(i){
+    var r = rowEls[i], row = rows[i] || rows[rows.length-1], was = lastSet(i), kg = num(r.kg.value);
+    r.reps.placeholder = was && (kg === null || kg === was.kg) ? String(was.reps) : range(row.lo, row.hi);
+  }
+  function useKg(type, kg){
+    rowEls.forEach(function(r, i){
+      var row = rows[i] || rows[rows.length-1];
+      if (row.k === type && num(r.reps.value) === null) r.kg.value = it(kg);
+    });
+    commit();
   }
   function hint(i){
     var row = rows[i] || rows[rows.length-1];
@@ -478,6 +543,7 @@ function exerciseCard(x, n){
     mark();
     progress();
     paintRamp();
+    rowEls.forEach(function(_, i){ paintReps(i); });
   }
   function mark(){
     rowEls.forEach(function(r){ r.el.classList.toggle("ok", num(r.reps.value) !== null); });
@@ -503,6 +569,7 @@ function exerciseCard(x, n){
       h("label", {class:"field", for:kgId}, kg, h("span", {text:"kg"})),
       h("label", {class:"field", for:repsId}, reps, h("span", {text:"rip"})));
     rowEls[i] = {kg:kg, reps:reps, el:el};
+    paintReps(i);
     card.insertBefore(el, more);
   }
   var more = h("button", {class:"link", type:"button", text:"+ Aggiungi serie", onclick:function(){ addRow(rowEls.length); }});
@@ -553,8 +620,8 @@ function viewOggi(v){
     h("ul", {},
       h("li", {text:"Riscaldati prima di iniziare."}),
       h("li", {text:"Prima del top set fai le serie di avvicinamento scritte sotto l'esercizio."}),
-      h("li", {text:"Scrivi le ripetizioni. Se lasci vuoti i chili, vale il numero in grigio."}),
-      h("li", {text:"Quando arrivi al numero alto di ripetizioni, la volta dopo aumenta del minimo possibile."}),
+      h("li", {text:"In grigio trovi chili e ripetizioni dell'ultima volta: è il minimo da ripetere. Scrivi le ripetizioni che fai; se lasci vuoti i chili, vale il numero in grigio."}),
+      h("li", {text:"Quando arrivi al numero alto di ripetizioni, la volta dopo l'app ti dice di salire. Se la macchina non ha quel peso, prendi quello subito sopra."}),
       h("li", {text:"Recupero di 3 minuti prima del top set, col tasto ▶ 3 min. Sulle altre serie il timer di 2 minuti parte da solo quando scrivi le ripetizioni."}))));
   day.ex.forEach(function(x, n){ v.append(exerciseCard(x, n)); });
 
