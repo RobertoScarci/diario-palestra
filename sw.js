@@ -1,6 +1,6 @@
 // parte sempre dalla copia salvata, anche se il Mac è spento o non risponde
 const CACHE = "palestra-1";
-const FILES = ["./", "manifest.webmanifest", "icon-180.png",
+const FILES = ["./", "libera.html", "manifest.webmanifest", "icon-180.png",
   "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"];
 self.addEventListener("install", e => {
   self.skipWaiting();
